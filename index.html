@@ -1,0 +1,78 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SchedSim - CPU Scheduling Simulator</title>
+<style>
+:root{--bg:#f5f7fa;--card:#fff;--fg:#1c2430;--mut:#667;--line:#e1e6ec;--ac:#0f766e}
+@media(prefers-color-scheme:dark){:root{--bg:#11161c;--card:#1a212a;--fg:#e6ebf1;--mut:#99a;--line:#2b3540}}
+*{box-sizing:border-box}body{margin:0;font:14px system-ui,Arial,sans-serif;background:var(--bg);color:var(--fg);display:flex;min-height:100vh}
+nav{width:180px;background:var(--card);border-right:1px solid var(--line);padding:12px}nav h1{font-size:18px;color:var(--ac);margin:0 0 14px}
+button{font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--fg);cursor:pointer}
+nav button{display:block;width:100%;text-align:left;margin-bottom:6px}button.on,button.pri{background:var(--ac);color:#fff;border-color:var(--ac)}
+main{flex:1;padding:18px;min-width:0}.card{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:14px;margin-bottom:12px;overflow-x:auto}
+h3{margin:0 0 10px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}th{font-size:12px;color:var(--mut)}
+input,select{font:inherit;padding:7px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}td input{width:80px}
+.gantt{display:flex;margin:6px 0 24px}.seg{position:relative;min-width:28px;padding:10px 2px;text-align:center;color:#fff;border-right:1px solid #fff}
+.seg small{position:absolute;top:100%;left:0;color:var(--fg);padding-top:3px}.seg.last small+small{left:auto;right:0}
+.stats{display:flex;gap:10px;flex-wrap:wrap}.stats .card{flex:1;min-width:130px}.stats b{display:block;font-size:22px}.best{color:var(--ac);font-weight:bold}.err{color:#c0392b}
+@media(max-width:600px){body{display:block}nav{width:auto;display:flex;overflow-x:auto;gap:6px;align-items:center}nav h1{margin:0 6px 0 0}nav button{width:auto;margin:0;white-space:nowrap}main{padding:10px}td input{width:52px}td,th{padding:5px 3px}}
+</style></head><body><nav id="nav"></nav><main id="main"></main>
+<script>
+const KEY='schedsim',NAMES={fcfs:'FCFS',sjf:'SJF (Non-preemptive)',srtf:'SRTF (Preemptive SJF)',prio:'Priority (Non-preemptive)',rr:'Round Robin'};
+const SAMPLE=()=>[{id:'P1',at:0,bt:7,pr:3},{id:'P2',at:2,bt:4,pr:1},{id:'P3',at:4,bt:1,pr:4},{id:'P4',at:5,bt:4,pr:2}];
+let DB=load(),page='Processes',err='';
+function load(){try{const s=localStorage.getItem(KEY);if(s)return JSON.parse(s)}catch(e){}return{procs:SAMPLE(),algo:'fcfs',q:2,runs:[]}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}}
+
+function schedule(list,algo,q){
+  const P=list.map((p,i)=>({...p,i,rem:p.bt,start:null,end:0})),gantt=[],queue=[];
+  let t=0,done=0,added=new Set();
+  const arrive=()=>[...P].sort((a,b)=>a.at-b.at||a.i-b.i).forEach(p=>{if(p.at<=t&&!added.has(p.i)){added.add(p.i);queue.push(p)}});
+  const key={fcfs:p=>p.at,sjf:p=>p.bt,srtf:p=>p.rem,prio:p=>p.pr};
+  const run=(id,len)=>{const g=gantt[gantt.length-1];if(g&&g.id===id&&algo!=='rr')g.end+=len;else gantt.push({id,start:t,end:t+len});t+=len};
+  while(done<P.length){
+    arrive();
+    if(!queue.length){run('Idle',1);continue}
+    if(algo!=='rr')queue.sort((a,b)=>key[algo](a)-key[algo](b)||a.at-b.at||a.i-b.i);
+    const p=queue.shift();
+    if(p.start===null)p.start=t;
+    const len=algo==='rr'?Math.min(q,p.rem):algo==='srtf'?1:p.rem;
+    run(p.id,len);p.rem-=len;
+    arrive();              // new arrivals join before the preempted process
+    if(p.rem>0)queue.push(p);else{p.end=t;done++}
+  }
+  const rows=P.map(p=>({id:p.id,at:p.at,bt:p.bt,pr:p.pr,ct:p.end,tat:p.end-p.at,wt:p.end-p.at-p.bt,rt:p.start-p.at}));
+  const avg=k=>rows.reduce((s,r)=>s+r[k],0)/rows.length;
+  const busy=rows.reduce((s,r)=>s+r.bt,0);
+  return{gantt,rows,wt:avg('wt'),tat:avg('tat'),rt:avg('rt'),util:100*busy/t,end:t};
+}
+function validate(){
+  if(!DB.procs.length)return'Add at least one process.';
+  for(const p of DB.procs){
+    if(!Number.isInteger(p.at)||p.at<0||p.at>1000)return p.id+': arrival time must be a whole number from 0 to 1000.';
+    if(!Number.isInteger(p.bt)||p.bt<1||p.bt>1000)return p.id+': burst time must be a whole number from 1 to 1000.';
+    if(!Number.isInteger(p.pr)||p.pr<1)return p.id+': priority must be a whole number, 1 or more.';
+  }
+  if(!Number.isInteger(DB.q)||DB.q<1)return'Time quantum must be a whole number, 1 or more.';
+  return'';
+}
+const COL=['#0f766e','#d97706','#2563eb','#9333ea','#dc2626','#0891b2','#65a30d','#db2777'];
+const gantt=r=>'<div class="gantt">'+r.gantt.map((g,i)=>{const n=DB.procs.findIndex(p=>p.id===g.id),last=i===r.gantt.length-1;
+  return`<div class="seg${last?' last':''}" style="flex:${g.end-g.start};background:${n<0?'#9aa':COL[n%8]}">${g.id}<small>${g.start}</small>${last?`<small>${g.end}</small>`:''}</div>`}).join('')+'</div>';
+const table=(h,rows)=>'<table><tr>'+h.map(x=>`<th>${x}</th>`).join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(x=>`<td>${x}</td>`).join('')+'</tr>').join('')+'</table>';
+const opts=()=>Object.entries(NAMES).map(([k,v])=>`<option value="${k}" ${DB.algo===k?'selected':''}>${v}</option>`).join('');
+const VIEWS={
+ Processes:()=>'<div class="card"><h3>Process list</h3>'+table(['Process','Arrival','Burst','Priority',''],DB.procs.map((p,i)=>[p.id,...['at','bt','pr'].map(k=>`<input type="number" value="${p[k]}" onchange="edit(${i},'${k}',this.value)">`),`<button onclick="del(${i})">✕</button>`]))+
+  '<p><button class="pri" onclick="add()">Add process</button> <button onclick="reset()">Load sample</button></p><small>Lower priority number = higher priority.</small></div>',
+ Simulator:()=>{const e=validate();let h=`<div class="card"><h3>Run simulation</h3><select onchange="DB.algo=this.value;render()">${opts()}</select> Quantum <input type="number" style="width:70px" value="${DB.q}" onchange="DB.q=Number(this.value);render()"> <button class="pri" onclick="record()">Run &amp; save</button></div>`;
+  if(e)return h+`<div class="card err">${e}</div>`;const r=schedule(DB.procs,DB.algo,DB.q);
+  return h+`<div class="stats">${[['Avg waiting',r.wt],['Avg turnaround',r.tat],['Avg response',r.rt],['CPU utilization %',r.util]].map(([a,b])=>`<div class="card">${a}<b>${b.toFixed(2)}</b></div>`).join('')}</div><div class="card"><h3>Gantt chart – ${NAMES[DB.algo]}</h3>${gantt(r)}</div><div class="card">${table(['Process','AT','BT','CT','TAT','WT','RT'],r.rows.map(x=>[x.id,x.at,x.bt,x.ct,x.tat,x.wt,x.rt]))}</div>`},
+ Compare:()=>{const e=validate();if(e)return`<div class="card err">${e}</div>`;const a=Object.keys(NAMES).map(k=>[k,schedule(DB.procs,k,DB.q)]),m=Math.min(...a.map(x=>x[1].wt));
+  return`<div class="card"><h3>Algorithm comparison (quantum ${DB.q})</h3>${table(['Algorithm','Avg WT','Avg TAT','Avg RT'],a.map(([k,r])=>[r.wt===m?`<span class="best">★ ${NAMES[k]}</span>`:NAMES[k],r.wt.toFixed(2),r.tat.toFixed(2),r.rt.toFixed(2)]))}<p><small>★ lowest average waiting time for this input</small></p></div>`+a.map(([k,r])=>`<div class="card"><b>${NAMES[k]}</b>${gantt(r)}</div>`).join('')},
+ History:()=>'<div class="card"><h3>Saved runs</h3>'+(DB.runs.length?table(['Date and time','Algorithm','Processes','Avg WT','Avg TAT'],DB.runs.map(r=>[r.date,r.name,r.n,r.wt,r.tat]))+'<p><button onclick="window.print()">Print</button> <button onclick="DB.runs=[];render()">Clear</button></p>':'No saved runs yet.')+'</div>'
+};
+function edit(i,k,v){DB.procs[i][k]=v===''?NaN:Number(v);render()}
+function add(){let n=1;while(DB.procs.some(p=>p.id==='P'+n))n++;DB.procs.push({id:'P'+n,at:0,bt:1,pr:1});render()}
+function del(i){DB.procs.splice(i,1);render()}
+function reset(){DB.procs=SAMPLE();render()}
+function record(){if(validate())return;const r=schedule(DB.procs,DB.algo,DB.q);DB.runs.unshift({date:new Date().toLocaleString('en-GB'),name:NAMES[DB.algo]+(DB.algo==='rr'?' q='+DB.q:''),n:DB.procs.length,wt:r.wt.toFixed(2),tat:r.tat.toFixed(2)});render()}
+function render(){save();nav.innerHTML='<h1>⚙ SchedSim</h1>'+Object.keys(VIEWS).map(v=>`<button class="${v===page?'on':''}" onclick="page='${v}';render()">${v}</button>`).join('');main.innerHTML=VIEWS[page]()}
+render();
+</script></body></html>
