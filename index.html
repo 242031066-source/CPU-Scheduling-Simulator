@@ -76,3 +76,4 @@ function record(){if(validate())return;const r=schedule(DB.procs,DB.algo,DB.q);D
 function render(){save();nav.innerHTML='<h1>⚙ SchedSim</h1>'+Object.keys(VIEWS).map(v=>`<button class="${v===page?'on':''}" onclick="page='${v}';render()">${v}</button>`).join('');main.innerHTML=VIEWS[page]()}
 render();
 </script></body></html>
+
